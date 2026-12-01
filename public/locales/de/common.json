@@ -174,6 +174,8 @@
       "description": "Regelbeschreibung",
       "price": "Preis pro Zusatzprodukt",
       "enabled": "Regel aktivieren",
+      "include-first-position": "Erste Druckposition berechnen (+1)",
+      "include-first-position-help": "Erhöht die von FastEditor übermittelte Menge (addOnQuantity) um 1, sodass auch die erste Druckposition berechnet wird. Für Fotobücher und andere Produkte mit einem Preis pro zusätzlicher Seite deaktiviert lassen.",
       "target-type": "Anwenden auf",
       "target-search": "Produkte oder Varianten suchen",
       "target-selected": "Ausgewähltes Ziel"
@@ -182,9 +184,19 @@
       "product": "Produkt",
       "variant": "Variante"
     },
+  "target-filters": {
+    "all": "Alle",
+    "selected": "Ausgewählt",
+    "unselected": "Nicht ausgewählt"
+  },
+    "targets": {
+      "title": "Produkte auswählen"
+    },
     "buttons": {
       "search": "Suchen",
       "select": "Auswählen",
+      "select-all-page": "Alle auf dieser Seite auswählen",
+      "select-all-products": "Alle Produkte auswählen",
       "remove": "Entfernen",
       "save": "Speichern",
       "create": "Erstellen",

@@ -17,6 +17,10 @@ import {SEARCH_PRODUCT_TARGETS} from "../graphql/pricingRules/searchProductTarge
 import {GET_PUBLICATIONS} from "../graphql/pricingRules/getPublications";
 import {PUBLISH_PRICING_RULE_PRODUCT} from "../graphql/pricingRules/publishPricingRuleProduct";
 import {UPDATE_PRICING_RULE_VARIANT} from "../graphql/pricingRules/updatePricingRuleVariant";
+import {getProductsByQuery} from "./products.server";
+import {resolveBillableQuantity} from "./pricingQuantity";
+import {GET_PRODUCT_VARIANTS_BY_CURSOR} from "../graphql/product/getProductVariantsByCursor";
+import type {Product} from "../types/products.types";
 
 export const PRICING_RULE_TAG = "fasteditor_pricing_rule";
 export const PRICING_RULE_PRODUCT_TYPE = "FastEditor Pricing Rule";
@@ -31,6 +35,7 @@ const RULE_KEYS = {
   description: "description",
   pricePerExtraPage: "price_per_extra_page",
   enabled: "enabled",
+  includeFirstPosition: "include_first_position",
   targetType: "target_type",
   targetId: "target_id",
   targetTitle: "target_title",
@@ -141,15 +146,6 @@ function normalizeMoneyValue(value: string | number) {
   }
 
   return parsed.toFixed(2);
-}
-
-function normalizePositiveInteger(value: number | string | null | undefined) {
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed) || parsed <= 0) {
-    return 0;
-  }
-
-  return Math.floor(parsed);
 }
 
 function resolvePricingRuleLogoFilename() {
@@ -331,6 +327,21 @@ type GraphqlSearchResponse = {
   };
 };
 
+type GraphqlProductVariantsResponse = {
+  product: {
+    variants: {
+      nodes: {
+        id: string;
+        title: string;
+      }[];
+      pageInfo: {
+        hasNextPage: boolean;
+        endCursor: string | null;
+      };
+    };
+  } | null;
+};
+
 function normalizeMetafields(metafields: ShopifyMetafield[]) {
   return metafields.reduce<Record<string, string>>((acc, metafield) => {
     if (metafield?.key) {
@@ -369,6 +380,7 @@ function mapPricingRule(product: ShopifyProduct): PricingRule {
     description: meta[RULE_KEYS.description] || "",
     pricePerExtraPage: meta[RULE_KEYS.pricePerExtraPage] || "",
     enabled: (meta[RULE_KEYS.enabled] || "").toLowerCase() === "true",
+    includeFirstPosition: (meta[RULE_KEYS.includeFirstPosition] || "").toLowerCase() === "true",
     targetType: (meta[RULE_KEYS.targetType] as PricingRule["targetType"]) || "",
     targetIds,
     targetTitles,
@@ -397,6 +409,12 @@ function buildPricingRuleMetafields(values: PricingRuleFormValues) {
       key: RULE_KEYS.enabled,
       type: "boolean",
       value: values.enabled ? "true" : "false",
+    },
+    {
+      namespace: PRICING_RULE_NAMESPACE,
+      key: RULE_KEYS.includeFirstPosition,
+      type: "boolean",
+      value: values.includeFirstPosition ? "true" : "false",
     },
     {
       namespace: PRICING_RULE_NAMESPACE,
@@ -433,6 +451,98 @@ function buildSearchQuery(term: string) {
   const sanitized = term.replace(/"/g, "").trim();
   if (!sanitized) return null;
   return `title:*${sanitized}*`;
+}
+
+function isGiftCardProduct(product: Product) {
+  const productType = (product.productType || "").toLowerCase();
+  if (
+    productType.includes("gift card") ||
+    productType === "giftcard" ||
+    productType === "gift-card"
+  ) {
+    return true;
+  }
+
+  return (product.tags || []).some((tag) => {
+    const normalizedTag = tag.toLowerCase();
+    return normalizedTag === "gift card" || normalizedTag === "giftcard" || normalizedTag === "gift-card";
+  });
+}
+
+async function getAllProductVariants(
+  admin: authenticateAdmin,
+  product: Product
+) {
+  const variants = [...product.variants.nodes];
+  let pageInfo = product.variants.pageInfo;
+
+  while (pageInfo?.hasNextPage && pageInfo.endCursor) {
+    const data = await adminGraphqlRequest<GraphqlProductVariantsResponse>(
+      admin,
+      GET_PRODUCT_VARIANTS_BY_CURSOR,
+      {
+        variables: {
+          id: product.id,
+          after: pageInfo.endCursor,
+        },
+      }
+    );
+
+    if (!data.product) {
+      break;
+    }
+
+    variants.push(...data.product.variants.nodes);
+    pageInfo = data.product.variants.pageInfo;
+  }
+
+  return variants;
+}
+
+export async function getAllPricingRuleTargetOptions(
+  admin: authenticateAdmin,
+  blockedTargetIds: string[] = []
+): Promise<PricingRuleTargetOption[]> {
+  const blockedTargetIdSet = new Set(blockedTargetIds);
+  const targets: PricingRuleTargetOption[] = [];
+  let after: string | undefined;
+  let hasNextPage = true;
+
+  while (hasNextPage) {
+    const products = await getProductsByQuery(admin, {
+      first: 15,
+      after,
+      query: 'tag:fasteditor -product_type:"Gift Card"',
+      sortKey: "TITLE",
+      reverse: false,
+    });
+
+    for (const {node: product} of products.edges) {
+      if (isGiftCardProduct(product)) {
+        continue;
+      }
+
+      const variants = await getAllProductVariants(admin, product);
+      variants.forEach((variant) => {
+        if (blockedTargetIdSet.has(variant.id)) {
+          return;
+        }
+
+        const label = `Variant: ${product.title} — ${variant.title}`;
+        targets.push({
+          id: variant.id,
+          type: "variant",
+          title: label,
+          label,
+        });
+      });
+    }
+
+    hasNextPage = products.pageInfo.hasNextPage && Boolean(products.pageInfo.endCursor);
+    after = products.pageInfo.endCursor || undefined;
+  }
+
+  return targets;
 }
 
 export async function getPricingRules(
@@ -502,16 +612,20 @@ export async function findPricingRuleByTargetVariantId(
 export async function resolvePricingRuleExtraCharge(
   admin: authenticateAdmin,
   variantLegacyId: string,
-  extraPages: number,
+  addOnQuantity: number,
   baseQuantity = 1
 ): Promise<PricingRuleExtraCharge | null> {
-  const normalizedExtraPages = normalizePositiveInteger(extraPages);
-  if (normalizedExtraPages <= 0) {
+  const rule = await findPricingRuleByTargetVariantId(admin, variantLegacyId);
+  if (!rule?.productVariantLegacyResourceId) {
     return null;
   }
 
-  const rule = await findPricingRuleByTargetVariantId(admin, variantLegacyId);
-  if (!rule?.productVariantLegacyResourceId) {
+  const {perItem, total: quantity} = resolveBillableQuantity({
+    addOnQuantity,
+    includeFirstPosition: rule.includeFirstPosition,
+    baseQuantity,
+  });
+  if (perItem <= 0) {
     return null;
   }
 
@@ -528,15 +642,14 @@ export async function resolvePricingRuleExtraCharge(
     );
   }
 
-  const quantity = normalizedExtraPages * Math.max(normalizePositiveInteger(baseQuantity), 1);
-  const extraUnitAmount = normalizeMoneyValue(Number(pricePerExtraPage) * normalizedExtraPages);
+  const extraUnitAmount = normalizeMoneyValue(Number(pricePerExtraPage) * perItem);
 
   return {
     ruleId: rule.id,
     ruleTitle: rule.title,
     variantId: rule.productVariantLegacyResourceId,
     variantGid: rule.productVariantId,
-    extraPages: normalizedExtraPages,
+    extraPages: perItem,
     quantity,
     pricePerExtraPage,
     extraUnitAmount,

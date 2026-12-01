@@ -6,6 +6,7 @@ import {getAppMetafield} from "../services/app.server";
 import {
   createPricingRule,
   deletePricingRule,
+  getAllPricingRuleTargetOptions,
   getPricingRuleById,
   getPricingRules,
   updatePricingRule
@@ -138,6 +139,21 @@ export const action = async ({request, params}: ActionFunctionArgs): Promise<Res
   const intent = String(formData.get("intent") || "");
   const ruleId = params.ruleId;
 
+  if (intent === "select-all-products") {
+    const allRules = await getPricingRules(admin);
+    const blockedTargetIds = allRules
+      .filter((existingRule) => !ruleId || ruleId === "new" || existingRule.legacyResourceId !== ruleId)
+      .flatMap((existingRule) => existingRule.targetIds);
+    const targets = await getAllPricingRuleTargetOptions(admin, blockedTargetIds);
+
+    return json({
+      targets: targets.map((target) => ({
+        targetId: target.id,
+        targetTitle: target.label,
+      })),
+    });
+  }
+
   if (intent === "delete") {
     if (!ruleId || ruleId === "new") {
       return new Response("Missing ruleId", {status: 400});
@@ -154,6 +170,7 @@ export const action = async ({request, params}: ActionFunctionArgs): Promise<Res
   const description = String(formData.get("description") || "").trim();
   const pricePerExtraPage = String(formData.get("pricePerExtraPage") || "").trim();
   const enabled = String(formData.get("enabled") || "false") === "true";
+  const includeFirstPosition = String(formData.get("includeFirstPosition") || "false") === "true";
   const targetType = String(formData.get("targetType") || "").trim();
   const targetIdsRaw = String(formData.get("targetIds") || "").trim();
   const targetTitlesRaw = String(formData.get("targetTitles") || "").trim();
@@ -203,6 +220,7 @@ export const action = async ({request, params}: ActionFunctionArgs): Promise<Res
     description,
     pricePerExtraPage,
     enabled,
+    includeFirstPosition,
     targetType: targetType as PricingRuleFormValues["targetType"],
     targetIds,
     targetTitles,

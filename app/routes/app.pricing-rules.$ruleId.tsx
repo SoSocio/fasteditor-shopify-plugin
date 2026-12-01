@@ -1,13 +1,15 @@
-import {useEffect, useMemo, useRef, useState} from "react";
+import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {
   Form,
   useActionData,
+  useFetcher,
   useLoaderData,
   useNavigate,
   useNavigation,
   useParams,
   useSubmit
 } from "@remix-run/react";
+import type {ShouldRevalidateFunction} from "@remix-run/react";
 import {
   BlockStack,
   Checkbox,
@@ -33,6 +35,15 @@ import {PricingRuleTargetsTable} from "../components/PricingRules/PricingRuleTar
 
 const ENDPOINT = "/app/pricing-rules";
 
+type PricingRuleTargetSelection = {
+  targetId: string;
+  targetTitle: string;
+};
+
+type SelectAllProductsActionData = {
+  targets: PricingRuleTargetSelection[];
+};
+
 function buildDefaultValues(rule?: PricingRule | null): PricingRuleFormValues {
   const isVariantTarget = rule?.targetType === "variant";
   return {
@@ -40,6 +51,7 @@ function buildDefaultValues(rule?: PricingRule | null): PricingRuleFormValues {
     description: rule?.description ?? "",
     pricePerExtraPage: rule?.pricePerExtraPage ?? "",
     enabled: rule?.enabled ?? true,
+    includeFirstPosition: rule?.includeFirstPosition ?? false,
     targetType: "variant",
     targetIds: isVariantTarget ? rule?.targetIds ?? [] : [],
     targetTitles: isVariantTarget ? rule?.targetTitles ?? [] : [],
@@ -47,6 +59,14 @@ function buildDefaultValues(rule?: PricingRule | null): PricingRuleFormValues {
 }
 
 export { loader, action } from "./app.pricing-rules.$ruleId.server";
+
+export const shouldRevalidate: ShouldRevalidateFunction = ({formData, defaultShouldRevalidate}) => {
+  if (formData?.get("intent") === "select-all-products") {
+    return false;
+  }
+
+  return defaultShouldRevalidate;
+};
 
 export const PricingRuleFormPage = () => {
   const {t} = useTranslation();
@@ -56,6 +76,7 @@ export const PricingRuleFormPage = () => {
   const navigation = useNavigation();
   const submit = useSubmit();
   const navigate = useNavigate();
+  const availableTargetsFetcher = useFetcher<SelectAllProductsActionData>();
   const formRef = useRef<HTMLFormElement>(null);
 
   const [formValues, setFormValues] = useState<PricingRuleFormValues>(
@@ -65,6 +86,15 @@ export const PricingRuleFormPage = () => {
   const isSubmitting = navigation.state === "submitting";
   const formStateKey = rule?.id ?? params.ruleId ?? "new";
   const previousFormStateKeyRef = useRef(formStateKey);
+  const availableTargets = availableTargetsFetcher.data?.targets;
+  const hasTargetsToSelect = useMemo(() => {
+    if (!availableTargets) {
+      return false;
+    }
+
+    const selectedTargetIds = new Set(formValues.targetIds);
+    return availableTargets.some((target) => !selectedTargetIds.has(target.targetId));
+  }, [availableTargets, formValues.targetIds]);
   const selectedTargets = useMemo(() => {
     const currentTargetTitles = new Map<string, string>();
 
@@ -83,6 +113,32 @@ export const PricingRuleFormPage = () => {
     }));
   }, [formValues.targetIds, formValues.targetTitles, products]);
 
+  const addTargets = useCallback((values: PricingRuleTargetSelection[]) => {
+    setFormValues((prev) => {
+      const existingTargetIds = new Set(prev.targetIds);
+      const newTargets = values.filter(
+        (value) => !existingTargetIds.has(value.targetId)
+      );
+
+      if (newTargets.length === 0) {
+        return prev;
+      }
+
+      return {
+        ...prev,
+        targetType: "variant",
+        targetIds: [
+          ...prev.targetIds,
+          ...newTargets.map((value) => value.targetId),
+        ],
+        targetTitles: [
+          ...prev.targetTitles,
+          ...newTargets.map((value) => value.targetTitle),
+        ],
+      };
+    });
+  }, []);
+
   useEffect(() => {
     if (previousFormStateKeyRef.current === formStateKey) {
       return;
@@ -91,6 +147,14 @@ export const PricingRuleFormPage = () => {
     previousFormStateKeyRef.current = formStateKey;
     setFormValues(buildDefaultValues(rule));
   }, [formStateKey, rule]);
+
+  useEffect(() => {
+    availableTargetsFetcher.submit(
+      {intent: "select-all-products"},
+      {method: "post"}
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reload available targets only when the rule changes
+  }, [formStateKey]);
 
   if (appAvailability === "false") {
     return <UsageLimitBannerWithAction shopName={shopName}/>;
@@ -124,6 +188,7 @@ export const PricingRuleFormPage = () => {
         <input type="hidden" name="targetIds" value={JSON.stringify(formValues.targetIds)}/>
         <input type="hidden" name="targetTitles" value={JSON.stringify(selectedTargets.map((target) => target.targetTitle))}/>
         <input type="hidden" name="enabled" value={formValues.enabled ? "true" : "false"}/>
+        <input type="hidden" name="includeFirstPosition" value={formValues.includeFirstPosition ? "true" : "false"}/>
 
         <BlockStack gap="500">
           <Card>
@@ -171,6 +236,15 @@ export const PricingRuleFormPage = () => {
                 </BlockStack>
 
                 <Checkbox
+                  label={t("pricing-rule-form.fields.include-first-position")}
+                  helpText={t("pricing-rule-form.fields.include-first-position-help")}
+                  checked={formValues.includeFirstPosition}
+                  onChange={(value) =>
+                    setFormValues((prev) => ({...prev, includeFirstPosition: value}))
+                  }
+                />
+
+                <Checkbox
                   label={t("pricing-rule-form.fields.enabled")}
                   checked={formValues.enabled}
                   onChange={(value) =>
@@ -183,15 +257,35 @@ export const PricingRuleFormPage = () => {
                   </Text>
                 ) : null}
               </FormLayout>
-              <BlockStack gap="300">
-                <PricingRuleTargetsTable
+            </BlockStack>
+          </Card>
+
+          <Card>
+            <BlockStack gap="300">
+              <InlineStack align="space-between" blockAlign="center">
+                <Text as="h2" variant="headingLg">
+                  {t("pricing-rule-form.targets.title", {defaultValue: "Select products"})}
+                </Text>
+                <Button
+                  variant="primary"
+                  loading={availableTargetsFetcher.state !== "idle"}
+                  disabled={!hasTargetsToSelect}
+                  onClick={() => {
+                    if (availableTargets) {
+                      addTargets(availableTargets);
+                    }
+                  }}
+                >
+                  {t("pricing-rule-form.buttons.select-all-products")}
+                </Button>
+              </InlineStack>
+              <PricingRuleTargetsTable
                   products={products}
                   pageInfo={pageInfo}
                   shopName={shopName}
                   shopSettings={shopSettings}
                   blockedTargetIds={blockedTargetIds}
                   selectedTargetIds={formValues.targetIds}
-                  selectedTargets={selectedTargets}
                   onToggleTarget={(value) =>
                     setFormValues((prev) => {
                       const existingIndex = prev.targetIds.indexOf(value.targetId);
@@ -214,8 +308,58 @@ export const PricingRuleFormPage = () => {
                       };
                     })
                   }
+                  onToggleProductTargets={(values) =>
+                    setFormValues((prev) => {
+                      const productTargetIds = new Set(
+                        values.map((value) => value.targetId)
+                      );
+                      const areAllProductTargetsSelected = values.length > 0
+                        && values.every((value) => prev.targetIds.includes(value.targetId));
+
+                      if (areAllProductTargetsSelected) {
+                        const nextTargets = prev.targetIds.reduce<{
+                          ids: string[];
+                          titles: string[];
+                        }>((next, targetId, index) => {
+                          if (!productTargetIds.has(targetId)) {
+                            next.ids.push(targetId);
+                            next.titles.push(prev.targetTitles[index]);
+                          }
+                          return next;
+                        }, {ids: [], titles: []});
+
+                        return {
+                          ...prev,
+                          targetType: "variant",
+                          targetIds: nextTargets.ids,
+                          targetTitles: nextTargets.titles,
+                        };
+                      }
+
+                      const existingTargetIds = new Set(prev.targetIds);
+                      const targetsToAdd = values.filter(
+                        (value) => !existingTargetIds.has(value.targetId)
+                      );
+
+                      if (targetsToAdd.length === 0) {
+                        return prev;
+                      }
+
+                      return {
+                        ...prev,
+                        targetType: "variant",
+                        targetIds: [
+                          ...prev.targetIds,
+                          ...targetsToAdd.map((value) => value.targetId),
+                        ],
+                        targetTitles: [
+                          ...prev.targetTitles,
+                          ...targetsToAdd.map((value) => value.targetTitle),
+                        ],
+                      };
+                    })
+                  }
                 />
-              </BlockStack>
             </BlockStack>
           </Card>
 

@@ -174,6 +174,8 @@
       "description": "Regelbeskrivning",
       "price": "Pris per extra produkt",
       "enabled": "Aktivera regel",
+      "include-first-position": "Ta betalt för den första tryckpositionen (+1)",
+      "include-first-position-help": "Lägger till 1 till antalet som tas emot från FastEditor (addOnQuantity), så att även den första tryckpositionen debiteras. Låt alternativet vara avstängt för fotoböcker och andra produkter med ett pris per extra sida.",
       "target-type": "Gäller för",
       "target-search": "Sök produkter eller varianter",
       "target-selected": "Valt mål"
@@ -182,9 +184,19 @@
       "product": "Produkt",
       "variant": "Variant"
     },
+  "target-filters": {
+    "all": "Alla",
+    "selected": "Valda",
+    "unselected": "Inte valda"
+  },
+    "targets": {
+      "title": "Välj produkter"
+    },
     "buttons": {
       "search": "Sök",
       "select": "Välj",
+      "select-all-page": "Välj alla på den här sidan",
+      "select-all-products": "Välj alla produkter",
       "remove": "Ta bort",
       "save": "Spara",
       "create": "Skapa",
