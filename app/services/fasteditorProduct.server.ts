@@ -1,6 +1,7 @@
 import {resolvePricingRuleExtraCharge} from "./pricingRules.server";
 import {ensureFastEditorCartTransformReady} from "./cartTransform.server";
 import {getOfflineAdmin} from "./offlineAdmin.server";
+import {parseAddOnQuantity} from "./pricingQuantity";
 import type {
   FastEditorPricingMode,
   FastEditorResolvedPricing,
@@ -68,17 +69,12 @@ export function extractFastEditorUrlFromRequest(request: Request): string {
  * @returns Non-negative integer count of extra pages
  */
 export function getExtraPagesCount(product: ProductDataFromFastEditor): number {
-  const parsed = Number(product.addOnQuantity ?? 0);
-
-  if (!Number.isFinite(parsed) || parsed <= 0) {
-    return 0;
-  }
-
-  return Math.floor(parsed);
+  return parseAddOnQuantity(product.addOnQuantity) ?? 0;
 }
 
 /**
- * Resolves pricing rule data for extra pages, if applicable.
+ * Resolves pricing rule data for add-on units, if applicable.
+ * A valid zero still needs a rule lookup: the rule may include the first position.
  *
  * @param shop - Canonical shop domain from a validated Shopify App Proxy request.
  * @param product - Product data returned from FastEditor
@@ -89,9 +85,9 @@ export async function resolveExtraPricingForProduct(
   product: ProductDataFromFastEditor
 ): Promise<FastEditorResolvedPricing | null> {
   const variantId = String(product.customAttributes?.variantId || "").trim();
-  const extraPages = getExtraPagesCount(product);
+  const addOnQuantity = parseAddOnQuantity(product.addOnQuantity);
 
-  if (!shop || !variantId || extraPages <= 0) {
+  if (!shop || !variantId || addOnQuantity === null) {
     return null;
   }
 
@@ -100,7 +96,7 @@ export async function resolveExtraPricingForProduct(
   const extraPricing = await resolvePricingRuleExtraCharge(
     admin,
     variantId,
-    extraPages,
+    addOnQuantity,
     product.quantity
   );
 
