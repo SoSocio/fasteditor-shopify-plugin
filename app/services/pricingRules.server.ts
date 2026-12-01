@@ -18,6 +18,7 @@ import {GET_PUBLICATIONS} from "../graphql/pricingRules/getPublications";
 import {PUBLISH_PRICING_RULE_PRODUCT} from "../graphql/pricingRules/publishPricingRuleProduct";
 import {UPDATE_PRICING_RULE_VARIANT} from "../graphql/pricingRules/updatePricingRuleVariant";
 import {getProductsByQuery} from "./products.server";
+import {resolveBillableQuantity} from "./pricingQuantity";
 import {GET_PRODUCT_VARIANTS_BY_CURSOR} from "../graphql/product/getProductVariantsByCursor";
 import type {Product} from "../types/products.types";
 
@@ -34,6 +35,7 @@ const RULE_KEYS = {
   description: "description",
   pricePerExtraPage: "price_per_extra_page",
   enabled: "enabled",
+  includeFirstPosition: "include_first_position",
   targetType: "target_type",
   targetId: "target_id",
   targetTitle: "target_title",
@@ -144,15 +146,6 @@ function normalizeMoneyValue(value: string | number) {
   }
 
   return parsed.toFixed(2);
-}
-
-function normalizePositiveInteger(value: number | string | null | undefined) {
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed) || parsed <= 0) {
-    return 0;
-  }
-
-  return Math.floor(parsed);
 }
 
 function resolvePricingRuleLogoFilename() {
@@ -387,6 +380,7 @@ function mapPricingRule(product: ShopifyProduct): PricingRule {
     description: meta[RULE_KEYS.description] || "",
     pricePerExtraPage: meta[RULE_KEYS.pricePerExtraPage] || "",
     enabled: (meta[RULE_KEYS.enabled] || "").toLowerCase() === "true",
+    includeFirstPosition: (meta[RULE_KEYS.includeFirstPosition] || "").toLowerCase() === "true",
     targetType: (meta[RULE_KEYS.targetType] as PricingRule["targetType"]) || "",
     targetIds,
     targetTitles,
@@ -415,6 +409,12 @@ function buildPricingRuleMetafields(values: PricingRuleFormValues) {
       key: RULE_KEYS.enabled,
       type: "boolean",
       value: values.enabled ? "true" : "false",
+    },
+    {
+      namespace: PRICING_RULE_NAMESPACE,
+      key: RULE_KEYS.includeFirstPosition,
+      type: "boolean",
+      value: values.includeFirstPosition ? "true" : "false",
     },
     {
       namespace: PRICING_RULE_NAMESPACE,
@@ -612,16 +612,20 @@ export async function findPricingRuleByTargetVariantId(
 export async function resolvePricingRuleExtraCharge(
   admin: authenticateAdmin,
   variantLegacyId: string,
-  extraPages: number,
+  addOnQuantity: number,
   baseQuantity = 1
 ): Promise<PricingRuleExtraCharge | null> {
-  const normalizedExtraPages = normalizePositiveInteger(extraPages);
-  if (normalizedExtraPages <= 0) {
+  const rule = await findPricingRuleByTargetVariantId(admin, variantLegacyId);
+  if (!rule?.productVariantLegacyResourceId) {
     return null;
   }
 
-  const rule = await findPricingRuleByTargetVariantId(admin, variantLegacyId);
-  if (!rule?.productVariantLegacyResourceId) {
+  const {perItem, total: quantity} = resolveBillableQuantity({
+    addOnQuantity,
+    includeFirstPosition: rule.includeFirstPosition,
+    baseQuantity,
+  });
+  if (perItem <= 0) {
     return null;
   }
 
@@ -638,15 +642,14 @@ export async function resolvePricingRuleExtraCharge(
     );
   }
 
-  const quantity = normalizedExtraPages * Math.max(normalizePositiveInteger(baseQuantity), 1);
-  const extraUnitAmount = normalizeMoneyValue(Number(pricePerExtraPage) * normalizedExtraPages);
+  const extraUnitAmount = normalizeMoneyValue(Number(pricePerExtraPage) * perItem);
 
   return {
     ruleId: rule.id,
     ruleTitle: rule.title,
     variantId: rule.productVariantLegacyResourceId,
     variantGid: rule.productVariantId,
-    extraPages: normalizedExtraPages,
+    extraPages: perItem,
     quantity,
     pricePerExtraPage,
     extraUnitAmount,

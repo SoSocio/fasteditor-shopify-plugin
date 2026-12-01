@@ -51,6 +51,7 @@ function buildDefaultValues(rule?: PricingRule | null): PricingRuleFormValues {
     description: rule?.description ?? "",
     pricePerExtraPage: rule?.pricePerExtraPage ?? "",
     enabled: rule?.enabled ?? true,
+    includeFirstPosition: rule?.includeFirstPosition ?? false,
     targetType: "variant",
     targetIds: isVariantTarget ? rule?.targetIds ?? [] : [],
     targetTitles: isVariantTarget ? rule?.targetTitles ?? [] : [],
@@ -187,6 +188,7 @@ export const PricingRuleFormPage = () => {
         <input type="hidden" name="targetIds" value={JSON.stringify(formValues.targetIds)}/>
         <input type="hidden" name="targetTitles" value={JSON.stringify(selectedTargets.map((target) => target.targetTitle))}/>
         <input type="hidden" name="enabled" value={formValues.enabled ? "true" : "false"}/>
+        <input type="hidden" name="includeFirstPosition" value={formValues.includeFirstPosition ? "true" : "false"}/>
 
         <BlockStack gap="500">
           <Card>
@@ -232,6 +234,15 @@ export const PricingRuleFormPage = () => {
                     }
                   />
                 </BlockStack>
+
+                <Checkbox
+                  label={t("pricing-rule-form.fields.include-first-position")}
+                  helpText={t("pricing-rule-form.fields.include-first-position-help")}
+                  checked={formValues.includeFirstPosition}
+                  onChange={(value) =>
+                    setFormValues((prev) => ({...prev, includeFirstPosition: value}))
+                  }
+                />
 
                 <Checkbox
                   label={t("pricing-rule-form.fields.enabled")}

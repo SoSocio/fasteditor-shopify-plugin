@@ -39,10 +39,11 @@ export const loader = async ({request}: LoaderFunctionArgs): Promise<Response> =
       });
     } else if (extraPages > 0) {
       console.warn(
-        `[${ENDPOINT}] Extra pages detected but no pricing rule matched.`,
+        `[${ENDPOINT}] Add-on units detected, but no active pricing rule was found. No extra charge will be applied.`,
         {
+          shop,
           variantId: product.customAttributes.variantId,
-          extraPages,
+          addOnQuantity: extraPages,
         }
       );
     }

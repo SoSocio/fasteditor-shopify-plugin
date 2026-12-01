@@ -7,6 +7,7 @@ export interface PricingRule {
   description: string;
   pricePerExtraPage: string;
   enabled: boolean;
+  includeFirstPosition: boolean;
   targetType: PricingRuleTargetType;
   targetIds: string[];
   targetTitles: string[];
@@ -20,6 +21,7 @@ export interface PricingRuleFormValues {
   description: string;
   pricePerExtraPage: string;
   enabled: boolean;
+  includeFirstPosition: boolean;
   targetType: PricingRuleTargetType;
   targetIds: string[];
   targetTitles: string[];

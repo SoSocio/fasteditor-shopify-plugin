@@ -170,6 +170,7 @@ export const action = async ({request, params}: ActionFunctionArgs): Promise<Res
   const description = String(formData.get("description") || "").trim();
   const pricePerExtraPage = String(formData.get("pricePerExtraPage") || "").trim();
   const enabled = String(formData.get("enabled") || "false") === "true";
+  const includeFirstPosition = String(formData.get("includeFirstPosition") || "false") === "true";
   const targetType = String(formData.get("targetType") || "").trim();
   const targetIdsRaw = String(formData.get("targetIds") || "").trim();
   const targetTitlesRaw = String(formData.get("targetTitles") || "").trim();
@@ -219,6 +220,7 @@ export const action = async ({request, params}: ActionFunctionArgs): Promise<Res
     description,
     pricePerExtraPage,
     enabled,
+    includeFirstPosition,
     targetType: targetType as PricingRuleFormValues["targetType"],
     targetIds,
     targetTitles,

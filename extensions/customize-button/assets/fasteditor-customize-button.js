@@ -1671,12 +1671,12 @@
           console.info('[FastEditor] Extra pricing payload:', data.extraPricing);
         }
 
+        // A missing pricing rule must not block the order: add the product without an extra charge
         if (Number(data.extraPages || 0) > 0 && !data.extraPricing) {
-          console.error('[FastEditor] Extra pages detected but no pricing rule was resolved:', {
+          console.warn('[FastEditor] Add-on units detected, but no active pricing rule was found. Adding the product without an extra charge:', {
             variantId: data.variantId,
-            extraPages: data.extraPages,
+            addOnQuantity: data.extraPages,
           });
-          throw new Error('Missing pricing rule for extra pages');
         }
 
         const cartItems = buildCartItems(data);

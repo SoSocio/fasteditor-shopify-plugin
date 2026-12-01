@@ -174,6 +174,8 @@
       "description": "Opis reguły",
       "price": "Cena za dodatkowy produkt",
       "enabled": "Włącz regułę",
+      "include-first-position": "Nalicz opłatę za pierwszą pozycję nadruku (+1)",
+      "include-first-position-help": "Dodaje 1 do ilości otrzymanej z FastEditor (addOnQuantity), aby naliczyć opłatę również za pierwszą pozycję nadruku. Pozostaw tę opcję wyłączoną dla fotoksiążek i innych produktów z ceną za dodatkową stronę.",
       "target-type": "Zastosuj do",
       "target-search": "Wyszukaj produkty lub warianty",
       "target-selected": "Wybrany cel"
